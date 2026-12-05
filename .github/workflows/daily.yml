@@ -1,0 +1,59 @@
+name: US Index Daily
+
+on:
+  schedule:
+    # GitHub Actions 的 cron 是 UTC。
+    # UTC 02:00 = 北京时间 10:00；周二~周六 = 美股周一~周五收盘之后。
+    # 周一的 UTC 02:00 对应美东周日晚上，美股休市，故不需要。
+    - cron: "0 2 * * 2-6"
+
+  workflow_dispatch:
+    inputs:
+      test_mode:
+        description: "测试模式：忽略交易日/节假日限制，直接拉最新数据"
+        type: boolean
+        default: true
+      send_mail:
+        description: "测试模式下也真实发信（否则只打印正文到日志）"
+        type: boolean
+        default: false
+
+concurrency:
+  group: us-index-daily
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      # 本项目零第三方依赖，跳过 pip install
+      - name: Fetch & push
+        env:
+          SMTP_HOST: ${{ secrets.SMTP_HOST }}
+          SMTP_PORT: ${{ secrets.SMTP_PORT }}
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_PASS: ${{ secrets.SMTP_PASS }}
+          MAIL_TO: ${{ secrets.MAIL_TO }}
+          MAIL_FROM: ${{ secrets.MAIL_FROM }}
+          TEST_MODE: ${{ github.event.inputs.test_mode }}
+          SEND_TEST: ${{ github.event.inputs.send_mail }}
+        run: |
+          set -u
+          ARGS=""
+          if [ "${TEST_MODE:-}" = "true" ]; then ARGS="$ARGS --test"; fi
+          if [ "${SEND_TEST:-}" = "true" ]; then ARGS="$ARGS --send"; fi
+          echo "运行参数: ${ARGS:-（生产模式）}"
+          python main.py $ARGS
