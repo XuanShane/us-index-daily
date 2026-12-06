@@ -49,9 +49,19 @@ def _pad(s: str, width: int) -> str:
     return s + " " * max(0, width - _display_width(s))
 
 
+CROSS_EMOJI = {"up": "📈", "down": "📉"}
+
+
 def subject(results: list[IndexResult]) -> str:
-    """邮件主题：只要「标普 -1.47% 纳指 -2.59%」，其他一律不加。"""
-    return " ".join(f"{r.tiny} {fmt_pct(r.pct)}" for r in results)
+    """邮件主题：`标普📉 -1.47% 纳指📉 -2.59%`
+
+    仅在当日穿越 20 日均线时于名称后挂 emoji：上穿 📈、下穿 📉、无穿越不加。
+    """
+    parts = []
+    for r in results:
+        mark = CROSS_EMOJI.get(r.cross or "", "")
+        parts.append(f"{r.tiny}{mark} {fmt_pct(r.pct)}")
+    return " ".join(parts)
 
 
 def _source_note(results: list[IndexResult]) -> str:
