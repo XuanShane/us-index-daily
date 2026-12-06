@@ -12,6 +12,7 @@ class IndexResult:
     key: str
     label: str
     short: str
+    tiny: str             # 邮件主题用的极短名，如「标普」「纳指」
     source: str
     date: str            # 交易日 YYYY-MM-DD
     close: float
@@ -69,6 +70,7 @@ def analyze(instrument: dict, source: str, bars: list[tuple[str, float]]) -> Ind
         key=instrument["key"],
         label=instrument["label"],
         short=instrument["short"],
+        tiny=instrument["tiny"],
         source=source,
         date=dates[last],
         close=close,

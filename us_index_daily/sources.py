@@ -34,6 +34,7 @@ INSTRUMENTS = [
         "key": "sp500",
         "label": "标普500",
         "short": "标普500",
+        "tiny": "标普",
         "sources": [
             ("tencent", "usINX"),
             ("eastmoney", "100.SPX"),
@@ -44,6 +45,7 @@ INSTRUMENTS = [
         "key": "ndx100",
         "label": "纳斯达克100",
         "short": "纳指100",
+        "tiny": "纳指",
         "sources": [
             ("tencent", "usNDX"),
             # 东财无真正的 NDX 数据（其 100.NDX 实为 IXIC），故不放入

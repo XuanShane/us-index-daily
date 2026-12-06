@@ -50,11 +50,8 @@ def _pad(s: str, width: int) -> str:
 
 
 def subject(results: list[IndexResult]) -> str:
-    date = results[0].date
-    parts = " ".join(f"{r.short} {fmt_pct(r.pct)}" for r in results)
-    n_cross = sum(1 for r in results if r.cross)
-    prefix = "⚠ " if n_cross else ""
-    return f"{prefix}【美股】{date[5:]} {parts}"
+    """邮件主题：只要「标普 -1.47% 纳指 -2.59%」，其他一律不加。"""
+    return " ".join(f"{r.tiny} {fmt_pct(r.pct)}" for r in results)
 
 
 def _source_note(results: list[IndexResult]) -> str:
