@@ -1,11 +1,11 @@
 name: US Index Daily
 
 on:
-  # GitHub 自带的 schedule 会迟到几小时、也会丢任务，所以改成「外部准点触发」。
-  # 这个 repository_dispatch 由 .github/workflows/tick.yml（或你自己的 cron 服务）
-  # 通过 API 调用，秒级准点。
+  # GitHub 自带的 schedule 会迟到几小时、也会丢任务，所以改用「外部准点触发」。
+  # repository_dispatch 由外部定时器（cron-job.org / CF Workers / 自建 cron）
+  # 通过 API 调用，秒级准点。详见 README 的「怎么做到准点」。
   #
-  # 兜底：万一外部触发没来，这里保留两次迟到容忍的定时（不做主用）。
+  # 兜底：万一外部触发没来，保留一个定时，保证当天至少收到一封（可能迟到）。
   repository_dispatch:
     types: [daily-tick]
 
