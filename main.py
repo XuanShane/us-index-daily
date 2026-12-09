@@ -1,27 +1,33 @@
 #!/usr/bin/env python3
 """美股收盘推送 —— 入口。
 
+核心思路
+--------
+GitHub Actions 的 schedule 不准时（可能晚几小时，也可能整个丢掉），
+所以不能靠「运行时刻 = 第二天早上」这个假设。改为：
+
+    数据源里最新一根 K 线是哪天，就报哪天；那天报过就不再报。
+
+配合每天多次触发 + state.json 去重，任何时间点运行都安全。
+
 用法
 ----
-    python main.py                    生产模式：只在「中国日期前一天是美股交易日」时推送
-    python main.py --test             测试模式：无视交易日/节假日，直接拉最新数据，只打印不发信
-    python main.py --test --send      测试模式 + 真的发一封邮件
-    python main.py --dry-run          生产模式走完整流程，但不发信（只看正文）
+    python main.py                    生产模式：最新交易日未发过才发
+    python main.py --test             测试模式：绕过去重，直接拉最新数据，只打印
+    python main.py --test --send      测试模式 + 真的发一封
+    python main.py --dry-run          生产模式走完整流程，但不发信、不写状态
+    python main.py --force            生产模式，忽略去重强制重发
 
 环境变量（或用同目录 .env）
 --------------------------
-    SMTP_HOST   如 smtp.qq.com / smtp.163.com / smtp.gmail.com
-    SMTP_PORT   465(SSL，默认) 或 587(STARTTLS)
-    SMTP_USER   发件邮箱
-    SMTP_PASS   授权码（不是登录密码）
-    MAIL_TO     收件邮箱，多个用逗号分隔
-    MAIL_FROM   可选，默认同 SMTP_USER
+    SMTP_HOST / SMTP_PORT / SMTP_USER / SMTP_PASS / MAIL_TO / MAIL_FROM
 """
 
 from __future__ import annotations
 
 import argparse
 import datetime as dt
+import os
 import sys
 import traceback
 from pathlib import Path
@@ -34,9 +40,12 @@ from us_index_daily.config import load_mail_config  # noqa: E402
 from us_index_daily.mailer import MailError, send  # noqa: E402
 from us_index_daily.render import render_html, render_text, subject  # noqa: E402
 from us_index_daily.sources import INSTRUMENTS, SourceError, fetch_bars  # noqa: E402
+from us_index_daily.state import STATE_FILE, already_sent, mark_sent  # noqa: E402
 
 CN_TZ = dt.timezone(dt.timedelta(hours=8))  # 中国无夏令时，固定 UTC+8
 ROOT = Path(__file__).resolve().parent
+# 允许用环境变量覆盖状态文件位置（测试用）
+STATE_PATH = Path(os.getenv("STATE_PATH") or (ROOT / STATE_FILE))
 
 
 def log(tag: str, msg: str) -> None:
@@ -45,9 +54,10 @@ def log(tag: str, msg: str) -> None:
 
 def parse_args() -> argparse.Namespace:
     p = argparse.ArgumentParser(description="美股标普500 / 纳指100 收盘推送")
-    p.add_argument("--test", action="store_true", help="忽略交易日判断，直接拉最新数据")
+    p.add_argument("--test", action="store_true", help="绕过去重，直接拉最新数据")
     p.add_argument("--send", action="store_true", help="测试模式下也真的发信")
-    p.add_argument("--dry-run", action="store_true", help="只渲染不发信")
+    p.add_argument("--dry-run", action="store_true", help="只渲染不发信、不写状态")
+    p.add_argument("--force", action="store_true", help="忽略去重，强制重发")
     p.add_argument("--verbose", "-v", action="store_true", help="打印 MA20 明细")
     p.add_argument("--env-file", default=str(ROOT / ".env"), help=".env 路径")
     return p.parse_args()
@@ -65,17 +75,7 @@ def main() -> int:
     mode = "测试" if args.test else "生产"
     log("INFO", f"当前时间 {now_cn.strftime('%Y-%m-%d %H:%M')} (UTC+8) · 模式={mode}")
 
-    # ---------- 1. 判定应关注的交易日 ----------
-    expected_date: str | None = None
-    if not args.test:
-        target = now_cn.date() - dt.timedelta(days=1)
-        if target.weekday() >= 5:
-            log("SKIP", f"{target}（{'周六' if target.weekday() == 5 else '周日'}）美股休市，本次不推送")
-            return 0
-        expected_date = target.isoformat()
-        log("INFO", f"应关注的交易日：{expected_date}")
-
-    # ---------- 2. 抓取 ----------
+    # ---------- 1. 抓取（先拿数据，再决定该报哪天） ----------
     results = []
     for inst in INSTRUMENTS:
         try:
@@ -87,15 +87,21 @@ def main() -> int:
         log("INFO", f"抓取 {inst['label']}: 源={source} 共{len(bars)}根 最新={r.date}")
         results.append(r)
 
-    # ---------- 3. 新鲜度校验 ----------
-    if expected_date:
-        stale = [r for r in results if r.date != expected_date]
-        if stale:
-            detail = "；".join(f"{r.label}最新到 {r.date}" for r in stale)
-            log("SKIP", f"数据未更新到 {expected_date}（可能为休市日或源延迟）：{detail}")
-            return 0
+    # 两个指数必须对齐到同一个交易日，否则数据不完整
+    dates = {r.date for r in results}
+    if len(dates) > 1:
+        log("ERROR", f"两个指数的最新交易日不一致：{sorted(dates)}，本次不推送")
+        return 1
+    trade_date = results[0].date
 
-    # ---------- 4. 渲染 ----------
+    # ---------- 2. 去重：这个交易日发过了吗 ----------
+    if not args.test and not args.force and not args.dry_run:
+        if already_sent(STATE_PATH, trade_date):
+            log("SKIP", f"{trade_date} 的报告已经发过，本次不重复推送")
+            return 0
+        log("INFO", f"{trade_date} 尚未推送，继续")
+
+    # ---------- 3. 渲染 ----------
     text_body = render_text(results, now_cn)
     html_body = render_html(results, now_cn)
     subj = subject(results)
@@ -119,10 +125,10 @@ def main() -> int:
                 f"位置={state} 穿越={r.cross or '无'}",
             )
 
-    # ---------- 5. 发信 ----------
+    # ---------- 4. 发信 ----------
     want_send = not args.dry_run and (args.send or not args.test)
     if not want_send:
-        log("INFO", "未发送（--test 默认只打印；要真发请加 --send，或去掉 --dry-run）")
+        log("INFO", "未发送（--test 默认只打印；要真发请加 --send）")
         return 0
 
     cfg = load_mail_config(Path(args.env_file))
@@ -137,6 +143,23 @@ def main() -> int:
         return 1
 
     log("OK", f"已发送至 {', '.join(cfg.mail_to)}")
+
+    # ---------- 5. 只在真发成功后记账 ----------
+    if not args.test and not args.dry_run:
+        try:
+            mark_sent(
+                STATE_PATH,
+                trade_date,
+                extra={
+                    "date": trade_date,
+                    "subject": subj,
+                    "sent_at": now_cn.strftime("%Y-%m-%d %H:%M:%S"),
+                },
+            )
+            log("INFO", f"已记录状态：{trade_date} 推送完成")
+        except OSError as exc:
+            log("WARN", f"写状态文件失败（不影响本次发送）：{exc}")
+
     return 0
 
 

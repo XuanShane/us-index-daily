@@ -37,11 +37,12 @@ An HTML version is sent alongside the plain-text part. Preview: [`docs/email-pre
 
 ### How it works
 
-1. **Trading-day gate** — takes today's Beijing date minus one day. Weekends exit silently. This also absorbs US market holidays automatically: if the data source has no bar for that date, nothing is sent.
+1. **Which day to report** — it looks at the *latest bar in the data source*, not at the clock. So whenever the run happens (GitHub's scheduler is notoriously late, sometimes hours), you get the most recent completed session — never a stale one, never a future one. Weekends and US holidays need no special handling: the bar simply isn't there yet, and the state file already says that date was reported.
 2. **Fetch** — pulls the last ~80 daily closes, walking a source chain and stopping at the first one that answers.
 3. **Analyse** — change = `close / prev_close - 1`; MA20 = mean of the last 20 closes.
 4. **Cross detection** — strictly "previous day on one side, today on the other". A close that merely sits above the MA20 is *not* reported as a cross, so you don't get the same status repeated every day.
-5. **Send** — plain text + HTML over SMTP, using an app-specific auth code.
+5. **Deduplicate** — `state.json` records which trade dates have been mailed, and it is committed back by the workflow. The same date is never sent twice, so the job can safely run five times a morning.
+6. **Send** — plain text + HTML over SMTP, using an app-specific auth code.
 
 **No third-party dependencies.** Only the standard library (`urllib`, `smtplib`, `email`), so GitHub Actions never runs `pip install`.
 
@@ -86,13 +87,14 @@ For QQ Mail: Settings → Account → enable IMAP/SMTP → generate an auth code
 ### Local testing
 
 ```bash
-python main.py --test        # ignore trading-day rules, fetch latest, print only
+python main.py --test        # bypass dedupe, fetch latest bar, print only
 python main.py --test -v     # ...plus MA20 diagnostics
 python main.py --test --send # actually send an email
-python main.py --dry-run     # full production path, but don't send
+python main.py --dry-run     # full production path, but don't send or record
+python main.py --force       # ignore state.json, resend the latest session
 ```
 
-`--test` is the "doesn't matter what day it is" mode: it grabs whatever the latest bar is, so it runs any time.
+`--test` never touches `state.json`, so it won't spoil the daily dedupe.
 
 ### Deploy
 
@@ -100,12 +102,13 @@ python main.py --dry-run     # full production path, but don't send
 2. `git remote add origin git@github.com:<you>/us-index-daily.git && git push -u origin main`
 3. Add the five secrets above under **Settings → Secrets and variables → Actions**.
 4. Run it once from the **Actions** tab with `test_mode` and `send_mail` checked.
+5. Make sure **Settings → Actions → General → Workflow permissions** is set to *Read and write* — the job commits `state.json` back to the repo.
 
-Schedule: `0 2 * * 2-6` (UTC) = 10:00 Beijing, Tuesday–Saturday, i.e. the morning after each US session. Monday is skipped because the US market is closed on Sunday.
+Schedule: five attempts every morning (Beijing 09:17 / 09:47 / 10:17 / 10:47 / 11:17), deliberately off the hour because GitHub's cron queue is congested on round times. The first attempt that finds an unreported session sends; the rest exit in a second. This is the whole point — a single daily cron **will** drift or be dropped, and we watched it happen.
 
 ### Notes
 
-- GitHub's scheduler drifts by a few minutes; the trading-day gate makes this harmless.
+- GitHub's scheduler drifts by hours and occasionally drops a scheduled run entirely. That is why the job runs five times a morning and deduplicates by trade date instead of trusting the clock.
 - US market holidays produce no email — by design, not a bug.
 - Scheduled workflows are disabled after 60 days without repository activity.
 - Credentials live only in Secrets (and a gitignored `.env` locally); the source contains none.
@@ -143,11 +146,12 @@ Schedule: `0 2 * * 2-6` (UTC) = 10:00 Beijing, Tuesday–Saturday, i.e. the morn
 
 ### 怎么跑
 
-1. **交易日过滤** —— 拿北京今天减一天，周末直接静默退出；美国法定假日也会被这一层自动吃掉（数据源没有那天的 K 线，就不发）。
+1. **该报哪天** —— 看**数据源里最新那根 K 线是哪天**，不看钟点。所以无论什么时候运行（GitHub 的定时器出了名的不准，晚几小时是常事），报的都是最近一个已经收盘的交易日，既不会报旧数据，也不会报还没发生的。周末和美国假日不需要特殊处理：那天的 K 线还不存在，而状态文件里也记着那天发过了。
 2. **抓取** —— 取最近约 80 个交易日的收盘价，按源链依次尝试，第一个能出数就用。
 3. **计算** —— 涨跌幅 = `收盘 / 前收 - 1`；MA20 = 最近 20 个收盘价的简单均值。
 4. **穿越判定** —— 严格按"前一天在均线一侧、当天翻到另一侧"来判。仅仅"收盘在均线上方"不算穿越，所以不会每天重复报同一个状态。
-5. **发信** —— 纯文本 + HTML 双版本，走 SMTP 授权码认证。
+5. **去重** —— `state.json` 记录哪些交易日已经发过，workflow 会把它提交回仓库。同一个交易日绝不发两次，所以早上触发五次也是安全的。
+6. **发信** —— 纯文本 + HTML 双版本，走 SMTP 授权码认证。
 
 **零第三方依赖**，只用标准库（`urllib`、`smtplib`、`email`），GitHub Actions 上不需要 `pip install`。
 
@@ -192,13 +196,14 @@ QQ 邮箱获取授权码：设置 → 账号 → 开启 IMAP/SMTP 服务 → 生
 ### 本地测试
 
 ```bash
-python main.py --test        # 忽略交易日判断，拉最新数据，只打印不发信
+python main.py --test        # 绕过去重，拉最新数据，只打印不发信
 python main.py --test -v     # 附带 MA20 明细
 python main.py --test --send # 真的发一封
-python main.py --dry-run     # 走完整生产流程，但不发信
+python main.py --dry-run     # 走完整生产流程，但不发信、不记状态
+python main.py --force       # 忽略 state.json，强制重发最新交易日
 ```
 
-`--test` 就是"不管今天是不是工作日、是不是开盘日"的模式，任何时间都能跑。
+`--test` 不会碰 `state.json`，所以拿它试跑不会把当天的去重记号弄脏。
 
 ### 部署
 
@@ -206,12 +211,13 @@ python main.py --dry-run     # 走完整生产流程，但不发信
 2. `git remote add origin git@github.com:<你>/us-index-daily.git && git push -u origin main`
 3. 在 **Settings → Secrets and variables → Actions** 里加上面 5 个变量。
 4. 到 **Actions** 页手动 Run 一次，勾上 `test_mode` 和 `send_mail`。
+5. 确认 **Settings → Actions → General → Workflow permissions** 选的是 *Read and write* —— 任务要往仓库里提交 `state.json`。
 
-定时：`0 2 * * 2-6`（UTC）= 北京时间周二到周六 10:00，也就是每个美股交易日收盘之后的那个早上。周一不跑，因为那时美股是周日、休市。
+定时：每天早上试五次（北京 09:17 / 09:47 / 10:17 / 10:47 / 11:17），刻意错开整点——GitHub 的 cron 队列在整点最堵。哪一次发现还有未推送的交易日就发，其余几次一秒内退出。
 
 ### 注意
 
-- GitHub 定时任务会有几分钟漂移，交易日过滤让这点延迟没有影响。
+- GitHub 的定时器会漂移几个小时，偶尔整个任务被丢弃。所以每天早上跑五次、按交易日去重，而不是相信钟点。
 - 美国法定假日不会收到邮件 —— 这是有意设计，不是故障。
 - 仓库连续 60 天没有活动，定时任务会被 GitHub 自动停用。
 - 凭据只存在 Secrets（以及本地被 gitignore 的 `.env`）里，源码中不含任何密码。

@@ -2,15 +2,26 @@ name: US Index Daily
 
 on:
   schedule:
-    # GitHub Actions 的 cron 是 UTC。
-    # UTC 02:00 = 北京时间 10:00；周二~周六 = 美股周一~周五收盘之后。
-    # 周一的 UTC 02:00 对应美东周日晚上，美股休市，故不需要。
-    - cron: "0 2 * * 2-6"
+    # GitHub 的 schedule 极不准时（实测晚过 10 小时，也丢过任务），
+    # 所以每天多打几次、且刻意错开整点（整点是全球最拥堵时刻）。
+    # 去重靠 state.json + 最新 K 线日期，重复触发会被自动跳过。
+    # 美股 16:00 ET 收盘 = 北京 04:00(夏令时) / 05:00(冬令时)，
+    # 下面几个点都在收盘之后 4~7 小时，数据稳定可得。
+    # UTC 01:17 = 北京 09:17
+    - cron: "17 1 * * *"
+    # UTC 01:47 = 北京 09:47
+    - cron: "47 1 * * *"
+    # UTC 02:17 = 北京 10:17（主目标时间）
+    - cron: "17 2 * * *"
+    # UTC 02:47 = 北京 10:47（兜底）
+    - cron: "47 2 * * *"
+    # UTC 03:17 = 北京 11:17（最后兜底）
+    - cron: "17 3 * * *"
 
   workflow_dispatch:
     inputs:
       test_mode:
-        description: "测试模式：忽略交易日/节假日限制，直接拉最新数据"
+        description: "测试模式：绕过去重，直接拉最新数据"
         type: boolean
         default: true
       send_mail:
@@ -23,7 +34,7 @@ concurrency:
   cancel-in-progress: false
 
 permissions:
-  contents: read
+  contents: write # 需要把 state.json 提交回仓库
 
 jobs:
   push:
@@ -57,3 +68,23 @@ jobs:
           if [ "${SEND_TEST:-}" = "true" ]; then ARGS="$ARGS --send"; fi
           echo "运行参数: ${ARGS:-（生产模式）}"
           python main.py $ARGS
+
+      # 把「已发过哪天」提交回仓库，下次触发时据此跳过。
+      # continue-on-error：写失败顶多重复发一次，不能因此把任务判为失败。
+      - name: Persist state
+        if: always()
+        continue-on-error: true
+        run: |
+          if [ ! -f state.json ]; then
+            echo "无 state.json，跳过"
+            exit 0
+          fi
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add state.json
+          if git diff --staged --quiet; then
+            echo "state.json 无变化"
+          else
+            git commit -m "chore: 记录推送状态 $(date -u +%Y-%m-%dT%H:%MZ)"
+            git push
+          fi
