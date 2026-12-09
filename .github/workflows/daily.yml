@@ -1,22 +1,18 @@
 name: US Index Daily
 
 on:
+  # GitHub 自带的 schedule 会迟到几小时、也会丢任务，所以改成「外部准点触发」。
+  # 这个 repository_dispatch 由 .github/workflows/tick.yml（或你自己的 cron 服务）
+  # 通过 API 调用，秒级准点。
+  #
+  # 兜底：万一外部触发没来，这里保留两次迟到容忍的定时（不做主用）。
+  repository_dispatch:
+    types: [daily-tick]
+
   schedule:
-    # GitHub 的 schedule 极不准时（实测晚过 10 小时，也丢过任务），
-    # 所以每天多打几次、且刻意错开整点（整点是全球最拥堵时刻）。
-    # 去重靠 state.json + 最新 K 线日期，重复触发会被自动跳过。
-    # 美股 16:00 ET 收盘 = 北京 04:00(夏令时) / 05:00(冬令时)，
-    # 下面几个点都在收盘之后 4~7 小时，数据稳定可得。
-    # UTC 01:17 = 北京 09:17
-    - cron: "17 1 * * *"
-    # UTC 01:47 = 北京 09:47
-    - cron: "47 1 * * *"
-    # UTC 02:17 = 北京 10:17（主目标时间）
-    - cron: "17 2 * * *"
-    # UTC 02:47 = 北京 10:47（兜底）
-    - cron: "47 2 * * *"
-    # UTC 03:17 = 北京 11:17（最后兜底）
-    - cron: "17 3 * * *"
+    # 仅作兜底：UTC 02:00 = 北京 10:00。GitHub 可能迟到甚至不跑，
+    # 但只要它跑了一次，当天的报告就一定会发出去（靠 state.json 去重）。
+    - cron: "0 2 * * *"
 
   workflow_dispatch:
     inputs:
@@ -59,14 +55,19 @@ jobs:
           SMTP_PASS: ${{ secrets.SMTP_PASS }}
           MAIL_TO: ${{ secrets.MAIL_TO }}
           MAIL_FROM: ${{ secrets.MAIL_FROM }}
-          TEST_MODE: ${{ github.event.inputs.test_mode }}
-          SEND_TEST: ${{ github.event.inputs.send_mail }}
+          # 三种触发来源：手动（inputs）/ 外部派发（client_payload）/ 兜底定时（都为空）
+          INPUT_TEST: ${{ github.event.inputs.test_mode }}
+          INPUT_SEND: ${{ github.event.inputs.send_mail }}
+          PAYLOAD_MODE: ${{ github.event.client_payload.mode }}
         run: |
           set -u
           ARGS=""
-          if [ "${TEST_MODE:-}" = "true" ]; then ARGS="$ARGS --test"; fi
-          if [ "${SEND_TEST:-}" = "true" ]; then ARGS="$ARGS --send"; fi
-          echo "运行参数: ${ARGS:-（生产模式）}"
+          # 手动触发：看 inputs
+          if [ "${INPUT_TEST:-}" = "true" ]; then ARGS="$ARGS --test"; fi
+          if [ "${INPUT_SEND:-}" = "true" ]; then ARGS="$ARGS --send"; fi
+          # 外部派发：client_payload.mode = test / prod
+          if [ "${PAYLOAD_MODE:-}" = "test" ]; then ARGS="$ARGS --test"; fi
+          echo "触发来源=${GITHUB_EVENT_NAME} 运行参数=${ARGS:-（生产模式）}"
           python main.py $ARGS
 
       # 把「已发过哪天」提交回仓库，下次触发时据此跳过。

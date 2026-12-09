@@ -128,7 +128,10 @@ def main() -> int:
     # ---------- 4. 发信 ----------
     want_send = not args.dry_run and (args.send or not args.test)
     if not want_send:
-        log("INFO", "未发送（--test 默认只打印；要真发请加 --send）")
+        if args.dry_run:
+            log("INFO", "未发送（--dry-run 只渲染，不发信、不写状态）")
+        else:
+            log("INFO", "未发送（--test 默认只打印；要真发请加 --send）")
         return 0
 
     cfg = load_mail_config(Path(args.env_file))
