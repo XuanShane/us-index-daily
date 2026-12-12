@@ -8,3 +8,7 @@ venv/
 .vscode/
 .DS_Store
 _test_state.json
+state.json.lock
+state.json.bak
+.state_reset_done
+logs/

@@ -24,25 +24,37 @@ termux-wake-lock
 
 `termux-wake-lock` 是让 Android 不要休眠 Termux 的关键，**每次重启手机后都要重新执行**（装了 Termux:Boot 就自动了）。
 
-## 二、拉代码
+## 二、把代码弄到手机上
+
+**方式 A：直接传 ZIP（推荐，不依赖网络能不能上 GitHub）**
+
+把 `us-index-daily-termux.zip` 用微信/QQ/数据线传到手机，然后用 Termux 从下载目录解压：
 
 ```bash
+pkg install -y unzip
+termux-setup-storage          # 第一次要授权存储权限
+unzip ~/storage/downloads/us-index-daily-termux.zip -d ~/
+# 如果拿到的是 us-index-daily-main 目录名，改一下
+mv ~/us-index-daily-main ~/us-index-daily 2>/dev/null || true
+cd ~/us-index-daily
+```
+
+**方式 B：git clone**
+
+```bash
+pkg install -y git
 git clone https://github.com/XuanShane/us-index-daily.git ~/us-index-daily
 cd ~/us-index-daily
 ```
 
-如果 GitHub 拉不动，用手机浏览器下载 ZIP，然后在 Termux 里：
-
-```bash
-pkg install -y unzip
-unzip ~/storage/downloads/us-index-daily-main.zip -d ~/
-mv ~/us-index-daily-main ~/us-index-daily
-```
+国内直连 GitHub 经常超时。拉不动就用方式 A。
 
 ## 三、填配置
 
 ```bash
-nano ~/us-index-daily/.env
+cd ~/us-index-daily
+cp env.example .env      # 用 ZIP 装的没有 env.example 就手动新建
+nano .env
 ```
 
 内容：
@@ -56,6 +68,8 @@ MAIL_TO=收件邮箱@qq.com
 ```
 
 `nano` 保存：`Ctrl+O` → 回车 → `Ctrl+X`。
+
+> ⚠️ 已经发过的日期记在 `state.json` 里。如果传过去的包带着 `state.json`，把里面的 `sent` 清空再开始，否则它会以为最近几天已经发过了。或者干脆删掉这个文件，程序会自动重建。
 
 ## 四、跑一次确认能发信
 
@@ -80,7 +94,7 @@ bash ~/us-index-daily/tools/termux_setup.sh
 
 1. 装 python / cronie
 2. 生成 `.env` 模板（如果还没有）
-3. 写 crontab：每天 10:17 执行（错开整点，减少和其他任务撞车）
+3. 写 crontab：每天 **10:00** 执行（本地跑没有排队问题，用正点）
 4. 启动 `crond`
 5. 申请 wake lock
 6. 落地开机自启脚本
@@ -95,7 +109,7 @@ bash ~/us-index-daily/tools/termux_guard.sh
 
 > Android 会为了省电杀掉后台进程，Termux 的 `crond` 经常活不过一晚。JobScheduler 是系统级的，存活率高得多。两路并行，谁活着谁干活。
 
-**不会重复发信**：`main.py` 里有 `state.json` 去重，加上文件锁，两路同时触发时只有一个进程能发。
+**为什么每小时跑一次不会重复发信**：`main.py` 判断「数据源里最新那根 K 线是哪天」，那天已经发过就秒退。同时还有文件锁，两路撞上了只有一个进程能干活。
 
 ## 六、手机设置（不做这步，半夜会被杀）
 

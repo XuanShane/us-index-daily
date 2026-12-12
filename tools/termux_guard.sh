@@ -37,13 +37,22 @@ chmod +x "$WRAPPER"
 # Android N 之后 period 最小 900000ms（15 分钟），这里用 1 小时。
 # 频率高没有副作用：main.py 判断「今天的报告发过没」，发过就秒退。
 echo "==> 注册 JobScheduler，每 1 小时唤醒一次（靠 state.json 去重）"
-termux-job-scheduler \
-  --job-id "$JOB_ID" \
-  --script "$WRAPPER" \
-  --period-ms 3600000 \
-  --persisted true \
-  --network any \
-  --battery-not-low false
+
+# termux-job-scheduler 的参数集在不同 Termux 版本上略有差异，
+# 先用完整参数注册，失败则退回最小参数集，避免因为一个不支持的开关整个脚本挂掉。
+if ! termux-job-scheduler \
+      --job-id "$JOB_ID" \
+      --script "$WRAPPER" \
+      --period-ms 3600000 \
+      --persisted true \
+      --network any \
+      --battery-not-low false 2>/dev/null; then
+  echo "    完整参数注册失败，改用最小参数集重试"
+  termux-job-scheduler \
+    --job-id "$JOB_ID" \
+    --script "$WRAPPER" \
+    --period-ms 3600000
+fi
 
 echo
 echo "==> 已注册。检查："

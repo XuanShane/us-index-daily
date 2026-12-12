@@ -39,7 +39,12 @@ echo "    python: $(python --version 2>&1)"
 
 # ---------- 2. .env ----------
 if [ ! -f "$PROJECT_DIR/.env" ]; then
-  cat > "$PROJECT_DIR/.env" <<'EOF'
+  if [ -f "$PROJECT_DIR/env.example" ]; then
+    cp "$PROJECT_DIR/env.example" "$PROJECT_DIR/.env"
+  elif [ -f "$PROJECT_DIR/.env.example" ]; then
+    cp "$PROJECT_DIR/.env.example" "$PROJECT_DIR/.env"
+  else
+    cat > "$PROJECT_DIR/.env" <<'EOF'
 # 只改这五行
 SMTP_HOST=smtp.qq.com
 SMTP_PORT=465
@@ -47,10 +52,21 @@ SMTP_USER=你的QQ邮箱@qq.com
 SMTP_PASS=你的16位授权码
 MAIL_TO=收件邮箱@qq.com
 EOF
-  echo "==> 已生成 .env 模板，请编辑填好账号："
+  fi
+  echo "==> 已生成 .env，请编辑填好账号："
   echo "    nano $PROJECT_DIR/.env"
 else
   echo "==> .env 已存在，跳过"
+fi
+
+# ---------- 2.5 状态文件 ----------
+# 从电脑传过来的包可能带着 state.json，里面有「已发过哪几天」。
+# 不清掉的话，手机第一天会误以为报告已经发过了。
+# 用标记文件保证只做一次，重复执行脚本不会把手机跑出来的记录也清掉。
+if [ -f "$PROJECT_DIR/state.json" ] && [ ! -f "$PROJECT_DIR/.state_reset_done" ]; then
+  echo "==> 检测到旧的 state.json，备份为 state.json.bak 并重置推送记录"
+  mv "$PROJECT_DIR/state.json" "$PROJECT_DIR/state.json.bak"
+  : > "$PROJECT_DIR/.state_reset_done"
 fi
 
 # ---------- 3. 日志目录 ----------
@@ -61,7 +77,8 @@ mkdir -p "$PROJECT_DIR/logs"
 #   1. cron 不继承你的 shell PATH —— python 必须写绝对路径
 #   2. Termux 的 cron 不支持 `VAR=x cmd` 内联环境变量写法，必须用 env 包一层
 PY_BIN="$(command -v python)"
-CRON_LINE="17 10 * * * cd $PROJECT_DIR && /usr/bin/env TZ=Asia/Shanghai $PY_BIN main.py >> $PROJECT_DIR/logs/run.log 2>&1"
+# 手机上本地跑没有「排队等 runner」的问题，就用正点 10:00，不用错开。
+CRON_LINE="0 10 * * * cd $PROJECT_DIR && /usr/bin/env TZ=Asia/Shanghai $PY_BIN main.py >> $PROJECT_DIR/logs/run.log 2>&1"
 
 echo "==> 配置 crontab"
 if command -v crontab >/dev/null 2>&1; then

@@ -15,13 +15,19 @@ PROJECT_DIR="${PROJECT_DIR:-$HOME/us-index-daily}"
 LOG="$PROJECT_DIR/logs/job.log"
 mkdir -p "$PROJECT_DIR/logs"
 
+# JobScheduler 唤起时不会加载 .bashrc，PATH 和 PREFIX 都可能是空的。
+# 这里把它们补回来，否则 command -v python 永远找不到东西。
+TERMUX_PREFIX="${PREFIX:-/data/data/com.termux/files/usr}"
+export PATH="$TERMUX_PREFIX/bin:$PATH"
+export PREFIX="$TERMUX_PREFIX"
+
 # 找 python（Termux 里通常就在 $PREFIX/bin）
 if command -v python >/dev/null 2>&1; then
   PY=python
-elif [ -x "$PREFIX/bin/python" ]; then
-  PY="$PREFIX/bin/python"
+elif [ -x "$TERMUX_PREFIX/bin/python" ]; then
+  PY="$TERMUX_PREFIX/bin/python"
 else
-  echo "[$(date '+%F %T')] ERROR: 找不到 python" >> "$LOG"
+  echo "[$(date '+%F %T')] ERROR: 找不到 python（PATH=$PATH）" >> "$LOG"
   exit 1
 fi
 
