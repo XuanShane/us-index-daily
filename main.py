@@ -37,6 +37,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from us_index_daily.analyze import analyze  # noqa: E402
 from us_index_daily.config import load_mail_config  # noqa: E402
+from us_index_daily.lock import exclusive  # noqa: E402
 from us_index_daily.mailer import MailError, send  # noqa: E402
 from us_index_daily.render import render_html, render_text, subject  # noqa: E402
 from us_index_daily.sources import INSTRUMENTS, SourceError, fetch_bars  # noqa: E402
@@ -75,6 +76,21 @@ def main() -> int:
     mode = "测试" if args.test else "生产"
     log("INFO", f"当前时间 {now_cn.strftime('%Y-%m-%d %H:%M')} (UTC+8) · 模式={mode}")
 
+    # ---------- 0. 进程锁 ----------
+    # 手机上可能挂了 crontab 和 JobScheduler 两路触发，互为兜底。
+    # 万一同时触发，只让一个进程干活，另一个直接退出，避免重复发信。
+    if not args.test and not args.dry_run:
+        lock_path = STATE_PATH.with_suffix(STATE_PATH.suffix + ".lock")
+        with exclusive(lock_path) as got:
+            if not got:
+                log("SKIP", "另一个实例正在运行，本次退出")
+                return 0
+            return _run(args, now_cn)
+    return _run(args, now_cn)
+
+
+def _run(args, now_cn: dt.datetime) -> int:
+    """真正的主流程（已在锁内）。"""
     # ---------- 1. 抓取（先拿数据，再决定该报哪天） ----------
     results = []
     for inst in INSTRUMENTS:

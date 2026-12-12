@@ -160,6 +160,12 @@ Add a `GH_TOKEN` secret in the Worker and a cron trigger of `0 2 * * *` (UTC).
 
 **Fallback.** A single `0 2 * * *` schedule stays in the workflow. If the external trigger never fires, GitHub's own timer still gets you a report *that day* — late, but present. Dedupe stops the two from double-sending.
 
+**D. An old Android phone (most reliable, zero cost)**
+
+Run the whole thing locally on a spare phone via Termux — no GitHub scheduler, no token, no third-party service. `state.json` dedupe works natively as a plain file. Two triggers are set up in parallel (cron + Android's JobScheduler) so that whichever survives the battery optimiser gets the job done.
+
+See **[docs/termux.md](docs/termux.md)** for the full walkthrough.
+
 ### Notes
 
 - GitHub's scheduler drifts by hours and occasionally drops a run entirely. That is why the real trigger is external (`repository_dispatch`) and GitHub's own schedule is kept only as a same-day fallback.
@@ -324,6 +330,12 @@ Worker 里加一个 `GH_TOKEN` 环境变量，再加一个 `0 2 * * *`（UTC）�
 仓库里带的 `tools/dispatch.py` 就是干这个的。国内机器需要代理——GitHub 的 API 在国内被墙，所以 A 或 B（跑在境外）更省事。
 
 **兜底。** workflow 里还留着一个 `0 2 * * *`。万一外部触发没来，GitHub 自己的定时器至少能保证当天收到一封，晚但不会没有。两者靠 `state.json` 去重，不会重复发。
+
+**D. 一台旧安卓手机（最可靠，零成本）**
+
+用 Termux 把整个项目搬到闲置手机上跑。不依赖 GitHub 的定时器、不需要 token、不经过任何第三方服务，`state.json` 就是一个普通本地文件。同时挂两路触发（cron + Android 系统级 JobScheduler），哪一路没被系统杀掉哪一路干活。
+
+完整步骤见 **[docs/termux.md](docs/termux.md)**。
 
 ### 注意
 
