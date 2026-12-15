@@ -158,7 +158,9 @@ Add a `GH_TOKEN` secret in the Worker and a cron trigger of `0 2 * * *` (UTC).
 
 `tools/dispatch.py` is included for this. From mainland China it needs a proxy — GitHub's API is blocked there, which is exactly why A or B (running abroad) is better.
 
-**Fallback.** A single `0 2 * * *` schedule stays in the workflow. If the external trigger never fires, GitHub's own timer still gets you a report *that day* — late, but present. Dedupe stops the two from double-sending.
+**No schedule inside GitHub.** The workflow has no `schedule` trigger at all — it only runs when someone POSTs a `daily-tick` (or when you press *Run workflow* by hand). So if no external trigger fires, nothing runs; that is the deliberate trade-off.
+
+If you only ever trigger it by hand (or from your own script), skip A/B/C: just send the POST above. A `204 No Content` means GitHub accepted it; check the **Actions** tab for the run itself, which logs `[OK] 已发送至 …` or `[SKIP] … 已经发过`.
 
 **D. An old Android phone (most reliable, zero cost)**
 
@@ -168,7 +170,7 @@ See **[docs/termux.md](docs/termux.md)** for the full walkthrough.
 
 ### Notes
 
-- GitHub's scheduler drifts by hours and occasionally drops a run entirely. That is why the real trigger is external (`repository_dispatch`) and GitHub's own schedule is kept only as a same-day fallback.
+- GitHub's scheduler drifts by hours and occasionally drops a run entirely, which is why the workflow's own `schedule` has been removed. Every run now comes from an external `repository_dispatch` POST (or a manual *Run workflow*).
 - US market holidays produce no email — by design, not a bug.
 - Scheduled workflows are disabled after 60 days without repository activity.
 - Credentials live only in Secrets (and a gitignored `.env` locally); the source contains none.
@@ -329,7 +331,9 @@ Worker 里加一个 `GH_TOKEN` 环境变量，再加一个 `0 2 * * *`（UTC）�
 
 仓库里带的 `tools/dispatch.py` 就是干这个的。国内机器需要代理——GitHub 的 API 在国内被墙，所以 A 或 B（跑在境外）更省事。
 
-**兜底。** workflow 里还留着一个 `0 2 * * *`。万一外部触发没来，GitHub 自己的定时器至少能保证当天收到一封，晚但不会没有。两者靠 `state.json` 去重，不会重复发。
+**GitHub 里不再有任何定时。** workflow 的 `schedule` 已删除，只有外部 POST `daily-tick`（或手动点 *Run workflow*）才会跑。外部没触发就不会有动作——这是刻意的取舍，不再用「可能迟到几小时」的定时当兜底。
+
+如果只有你手动触发：连 A/B/C 都不用，直接发上面那个 POST 即可。返回 `204 No Content` 表示 GitHub 已收下；真正有没有发出信看 **Actions** 页里本次 run 的日志，会打印 `[OK] 已发送至 …` 或 `[SKIP] … 已经发过`。
 
 **D. 一台旧安卓手机（最可靠，零成本）**
 
@@ -339,7 +343,7 @@ Worker 里加一个 `GH_TOKEN` 环境变量，再加一个 `0 2 * * *`（UTC）�
 
 ### 注意
 
-- GitHub 的定时器会漂移几个小时，偶尔整个任务被丢弃。所以真正的触发靠外部（`repository_dispatch`），GitHub 自己的定时只作当天的兜底。
+- GitHub 的定时器会漂移几个小时，偶尔整个任务被丢弃，所以 workflow 里的 `schedule` 已经删掉。现在每一次运行都由外部 POST `repository_dispatch`（或手动 *Run workflow*）发起。
 - 美国法定假日不会收到邮件 —— 这是有意设计，不是故障。
 - 仓库连续 60 天没有活动，定时任务会被 GitHub 自动停用。
 - 凭据只存在 Secrets（以及本地被 gitignore 的 `.env`）里，源码中不含任何密码。

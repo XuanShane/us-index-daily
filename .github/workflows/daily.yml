@@ -1,18 +1,15 @@
 name: US Index Daily
 
 on:
-  # GitHub 自带的 schedule 会迟到几小时、也会丢任务，所以改用「外部准点触发」。
-  # repository_dispatch 由外部定时器（cron-job.org / CF Workers / 自建 cron）
-  # 通过 API 调用，秒级准点。详见 README 的「怎么做到准点」。
+  # 只由外部触发，GitHub 自带的 schedule 已移除。
   #
-  # 兜底：万一外部触发没来，保留一个定时，保证当天至少收到一封（可能迟到）。
+  #   POST /repos/XuanShane/us-index-daily/dispatches
+  #   {"event_type":"daily-tick","client_payload":{"mode":"prod"}}
+  #
+  # 用一枚 Fine-grained PAT（Contents: Read and write）就能拉起，秒级。
+  # 手动调试仍可用下面的 workflow_dispatch，不会自动跑。
   repository_dispatch:
     types: [daily-tick]
-
-  schedule:
-    # 仅作兜底：UTC 02:00 = 北京 10:00。GitHub 可能迟到甚至不跑，
-    # 但只要它跑了一次，当天的报告就一定会发出去（靠 state.json 去重）。
-    - cron: "0 2 * * *"
 
   workflow_dispatch:
     inputs:
@@ -55,7 +52,7 @@ jobs:
           SMTP_PASS: ${{ secrets.SMTP_PASS }}
           MAIL_TO: ${{ secrets.MAIL_TO }}
           MAIL_FROM: ${{ secrets.MAIL_FROM }}
-          # 三种触发来源：手动（inputs）/ 外部派发（client_payload）/ 兜底定时（都为空）
+          # 两种触发来源：手动（inputs）/ 外部派发（client_payload）
           INPUT_TEST: ${{ github.event.inputs.test_mode }}
           INPUT_SEND: ${{ github.event.inputs.send_mail }}
           PAYLOAD_MODE: ${{ github.event.client_payload.mode }}

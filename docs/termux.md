@@ -167,6 +167,6 @@ termux-job-scheduler --cancel --job-id 1001
 
 ## 和 GitHub 的关系
 
-代码仍然托管在 GitHub，但**执行完全在手机上**。GitHub 的 `schedule` 可以删掉，也可以留着当第三重兜底（多重触发靠 `state.json` 去重，不会重复发）。
+代码仍然托管在 GitHub，但**执行完全在手机上**。GitHub workflow 里的 `schedule` 已经删掉（只保留 `repository_dispatch` 和手动触发），不会和手机这一路抢着发。`state.json` 去重依然有效：哪怕你手动用 PAT 触发了一次，和手机撞上也不会重复发信。
 
 手机这条路的好处是：不用外网、不用 token、不依赖任何第三方调度器，`state.json` 就是一个本地文件。
